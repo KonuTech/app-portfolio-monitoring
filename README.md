@@ -1,10 +1,10 @@
-# Engineering Case Study — A Multi-Tenant Investment-Portfolio Monitoring Platform
+# Engineering Case Study — A Multi-User Investment-Portfolio Monitoring Platform
 
 > A full-stack, multi-currency platform for monitoring a personal investment portfolio — built TypeScript end-to-end, run as a 16-service containerized stack, and delivered through disciplined, phase-by-phase engineering. Currently in private development; public release targeted for **late 2026**.
 
 | | |
 |---|---|
-| **Type** | Multi-tenant financial-data web platform |
+| **Type** | Multi-user financial-data web platform |
 | **Stack** | TypeScript end-to-end · React 19 · PostgreSQL 17 · Redis · Docker |
 | **Footprint** | 16 containerized services · full metrics/logs/dashboards observability plane |
 | **Delivery** | 25 shipped milestone releases across ~213 planned-and-verified phases |
@@ -84,11 +84,11 @@ The backend is a strictly layered TypeScript service. Every request flows throug
 
 **Resilience by design.** Data acquisition runs through a *self-healing, multi-provider chain*: when a primary upstream source degrades, the system fails over automatically to fallbacks and recovers on its own, with all writes made idempotent so retries and overlapping fetches can never duplicate or corrupt stored data. The specific failover and recovery strategy is one of the platform's harder-won pieces and is intentionally not detailed here.
 
-**Multi-tenancy enforced at the database, not just the app.** Tenant isolation is a security boundary, so it is enforced where it can't be bypassed:
+**Multi-user isolation enforced at the database, not just the app.** User isolation is a security boundary, so it is enforced where it can't be bypassed:
 
-- **Row-Level Security** — every request runs in a transaction bound to its authenticated tenant, so the database itself refuses to return another tenant's rows even if application code has a bug.
+- **Row-Level Security** — every request runs in a transaction bound to its authenticated user, so the database itself refuses to return another user's rows even if application code has a bug.
 - **Least-privilege pool topology** — the interactive API path and the background-worker path connect as *different* database roles with different grants, so a compromised or buggy worker can't reach into the API's privilege set.
-- **Privilege-boundary wrappers** — the rare operations that legitimately need to cross tenants (system-wide maintenance jobs) go exclusively through audited, narrowly-scoped database-owned functions rather than broad grants.
+- **Privilege-boundary wrappers** — the rare operations that legitimately need to cross users (system-wide maintenance jobs) go exclusively through audited, narrowly-scoped database-owned functions rather than broad grants.
 
 Authoritative authorization is resolved per request against the database — never cached into a token — so access changes take effect immediately.
 
@@ -102,12 +102,12 @@ What makes the model genuinely multi-dimensional:
 
 - **Multi-currency throughout** — positions, cash, and valuations are tracked natively per currency, with foreign-exchange conversion as a first-class, time-aware concern rather than an afterthought.
 - **Time-series freshness** — every data point carries provenance and recency, so the system can reason about *how stale* any figure is and surface that to the user.
-- **Per-tenant isolation** — row-level policies apply across user-scoped tables, woven through the entire schema.
+- **Per-user isolation** — row-level policies apply across user-scoped tables, woven through the entire schema.
 - **Corporate actions** — dividends and related events are modeled as shared reference data that is fetched once and reused, never re-fetched per user.
 
 A **canonical, penny-exact valuation engine** sits on top of this model: every money figure the platform displays derives from a single shared definition with explicit consistency invariants, and reconciliation is driven to exactly zero. The valuation method itself is part of the platform's value and is kept abstract here.
 
-The schema evolves under a strict **twin-write discipline**: every change ships *both* a fresh-database bootstrap path and an in-place upgrade path, each accompanied by a verification step that fails loudly if the post-change invariant doesn't hold. In numbers, the schema is currently expressed as **21 bootstrap scripts plus 61 versioned migrations**, alongside PL/pgSQL aggregation functions, materialized-view read models, and per-tenant row-level policies.
+The schema evolves under a strict **twin-write discipline**: every change ships *both* a fresh-database bootstrap path and an in-place upgrade path, each accompanied by a verification step that fails loudly if the post-change invariant doesn't hold. In numbers, the schema is currently expressed as **21 bootstrap scripts plus 61 versioned migrations**, alongside PL/pgSQL aggregation functions, materialized-view read models, and per-user row-level policies.
 
 ---
 
@@ -121,7 +121,7 @@ The UI is organized into **13 feature modules**, each owning its own screens, co
 
 The interesting engineering is in the server-state choreography, not the markup:
 
-- **Strict cache-isolation on identity change** — switching or ending a session atomically resets all client caches so no tenant's data can ever bleed into another's view.
+- **Strict cache-isolation on identity change** — switching or ending a session atomically resets all client caches so no user's data can ever bleed into another's view.
 - **Hydration-gated query keys** — queries that depend on user settings are gated until those settings resolve, eliminating a class of duplicate-fetch and cache-mismatch bugs that come from rendering against stale defaults.
 - **Refetch choreography for async data** — because prices arrive asynchronously after an action, the UI orchestrates immediate-plus-staggered refetches so freshly-added instruments populate smoothly instead of appearing empty.
 
@@ -135,7 +135,7 @@ The platform is instrumented as if it were already in production. The observabil
 
 - **Metrics** — a Prometheus stack with **6 exporters** (application, system, database, cache, and container level) plus recording and alerting rules.
 - **Dashboards** — **5 purpose-built Grafana dashboards** covering job health, FX/data-freshness, connection-pool capacity, ingestion provenance, and overall system health.
-- **Logs** — centralized aggregation with structured, request-scoped logging: every log line carries a request and tenant correlation id via request-context propagation, under a strict PII policy that keeps sensitive fields out of logs and out of high-cardinality label sets.
+- **Logs** — centralized aggregation with structured, request-scoped logging: every log line carries a request and user correlation id via request-context propagation, under a strict PII policy that keeps sensitive fields out of logs and out of high-cardinality label sets.
 
 Operationally, everything runs behind a reverse proxy with IP-allowlisted admin surfaces, separated least-privilege database roles, and secrets supplied entirely through environment configuration — never committed to source.
 
@@ -151,7 +151,7 @@ Testing is layered to match the architecture:
 - **End-to-end** browser tests for real user flows.
 - **Frontend** component/unit tests.
 - **Performance profiling** for the hot paths.
-- A **dedicated cross-tenant isolation regression suite** that treats data isolation as an invariant and fails the build if any endpoint could ever leak one tenant's data to another.
+- A **dedicated cross-user isolation regression suite** that treats data isolation as an invariant and fails the build if any endpoint could ever leak one user's data to another.
 
 All of it was delivered through a consistent, **phase-based workflow**: **25 shipped milestone releases** across roughly **213 individually planned, executed, and verified phases**, each leaving behind a plan and a verification record. The headline isn't any single feature — it's the *consistency and discipline* of shipping a system this broad, incrementally and verifiably, without letting quality drift.
 
